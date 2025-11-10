@@ -158,3 +158,14 @@ while True:
 # --- LIBERA TUDO ---
 cap.release()
 cv.destroyAllWindows()
+
+
+
+lista = [
+    {
+        "idvideo": 0,
+        "qtdpessoas": 5,
+        "dedlta": 1.3,
+        "timeStamp": 18
+    }
+]
