@@ -1,6 +1,73 @@
 import cv2 as cv
 import numpy as np
 import time
+import requests
+import json
+from typing import List, Dict, Any
+
+# --- CONFIGURAÇÕES DE ENVIO DE DADOS ---
+# Endpoint de exemplo. Altere para o seu servidor real.
+ENDPOINT_DADOS = "http://127.0.0.1:5000/api/dados"
+
+def send_data_to_server(
+    idvideo: int,
+    qtdpessoas: int,
+    dedlta: float,
+    timeStamp: int,
+    endpoint: str = ENDPOINT_DADOS
+) -> None:
+    """
+    Cria uma lista de dicionários no formato especificado e a envia
+    para um endpoint via requisição GET, exibindo a resposta do servidor.
+
+    Args:
+        idvideo: Identificador do vídeo.
+        qtdpessoas: Quantidade de pessoas detectadas.
+        dedlta: Valor de delta (exemplo: 1.3).
+        timeStamp: Timestamp do frame (em segundos).
+        endpoint: URL do servidor para onde os dados serão enviados.
+    """
+    # 1. Criar a lista de dicionários
+    data_list: List[Dict[str, Any]] = [
+        {
+            "idvideo": idvideo,
+            "qtdpessoas": qtdpessoas,
+            "dedlta": dedlta,
+            "timeStamp": timeStamp
+        }
+    ]
+
+    # 2. Converter a lista para JSON
+    json_data = json.dumps(data_list)
+
+    # 3. Fazer o envio via GET, incluindo os dados como parâmetros na URL
+    params = {
+        "data": json_data
+    }
+
+    # print(f"Tentando enviar dados para: {endpoint}?data={json_data[:50]}...") # Descomente para debug
+
+    try:
+        # A biblioteca requests codifica automaticamente os parâmetros
+        response = requests.get(endpoint, params=params, timeout=5) # Adicionado timeout para evitar travamento
+
+        # 4. Exibir a resposta do servidor
+        # print(f"Status Code: {response.status_code}") # Descomente para debug
+        # print(f"Resposta: {response.text[:50]}...") # Descomente para debug
+        
+        # Apenas para fins de demonstração, vamos exibir a resposta completa
+        # se o status não for 200 (OK) ou se for um erro de conexão.
+        if response.status_code != 200:
+             print(f"\n[AVISO] Envio de dados para {endpoint} falhou com Status Code: {response.status_code}")
+             print(f"Resposta do Servidor: {response.text}")
+
+    except requests.exceptions.RequestException as e:
+        # Este erro é esperado se o servidor 'http://meu-servidor/api/dados' não estiver ativo
+        print(f"\n[ERRO DE CONEXÃO] Não foi possível enviar dados para {endpoint}. Erro: {e}")
+        print("Verifique se o servidor está ativo e o endereço está correto.")
+
+
+# --- CÓDIGO BASE INTEGRADO ---
 
 # --- CONFIGURAÇÕES INICIAIS ---
 model = "face_detection_yunet_2023mar.onnx"
@@ -47,6 +114,11 @@ model_points_3d = np.array([
     [ 20.0,  35.0,   0.0],  # R-mouth
 ], dtype=np.float64)
 
+# --- VARIÁVEIS PARA O ENVIO DE DADOS ---
+VIDEO_ID = 1 # Exemplo de ID de vídeo
+frame_count = 0
+start_time = time.time()
+
 # --- LOOP PRINCIPAL ---
 while True:
     ret, frame = cap.read()
@@ -54,11 +126,23 @@ while True:
         print("Não foi possível capturar frame.")
         break
 
+    frame_count += 1
+    current_time = time.time()
+    elapsed_time = current_time - start_time
+    
+    # O timeStamp será o tempo decorrido em segundos
+    timeStamp = int(elapsed_time)
+
     start = time.time()
     faces = face_detector.detect(frame)
     end = time.time()
 
+    qtdpessoas = 0
+    dedlta = 0.0 # Variável de exemplo para o campo 'dedlta'
+
     if faces[1] is not None:
+        qtdpessoas = len(faces[1])
+        
         for face in faces[1]:
             box = face[0:4].astype(np.int32)
             landmarks = face[4:14].reshape((5, 2)).astype(np.float64)
@@ -108,6 +192,9 @@ while True:
                         yaw = np.degrees(np.arctan2(-rot_matrix[0,2], rot_matrix[0,0]))
                         pitch = np.degrees(np.arctan2(-rot_matrix[1,0], sy))
                         roll = 0
+                    
+                    # Usando o yaw como exemplo para o campo 'dedlta'
+                    dedlta = abs(yaw) / 180.0 # Normaliza para um valor entre 0 e 1
 
                     # --- AVALIA ATENÇÃO ---
                     if abs(yaw) < 25 and abs(pitch) < 20:
@@ -148,6 +235,17 @@ while True:
             except cv.error as e:
                 print("Erro no solvePnP:", e)
 
+    # --- ENVIO DE DADOS (Exemplo: a cada 30 frames) ---
+    # Ajuste a frequência de envio conforme a necessidade do seu projeto
+    if frame_count % 30 == 0:
+        send_data_to_server(
+            idvideo=VIDEO_ID,
+            qtdpessoas=qtdpessoas,
+            dedlta=round(dedlta, 3), # Arredonda para 3 casas decimais
+            timeStamp=timeStamp
+        )
+
+
     fps = 1.0 / max((end - start), 1e-6)
     cv.putText(frame, f"FPS: {fps:.2f}", (10, 30), cv.FONT_HERSHEY_SIMPLEX, 1, (255, 255, 255), 2)
     cv.imshow("YuNet Face + Pose Estimation", frame)
@@ -158,14 +256,3 @@ while True:
 # --- LIBERA TUDO ---
 cap.release()
 cv.destroyAllWindows()
-
-
-
-lista = [
-    {
-        "idvideo": 0,
-        "qtdpessoas": 5,
-        "dedlta": 1.3,
-        "timeStamp": 18
-    }
-]

@@ -12,7 +12,7 @@ conf_thresh = 0.85
 nms_thresh = 0.3
 top_k = 5000
 
-# Cria detector
+# Cria detector 
 detector = cv.FaceDetectorYN.create(
     yunet_path,
     "",
